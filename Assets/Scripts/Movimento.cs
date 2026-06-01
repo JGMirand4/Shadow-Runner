@@ -36,11 +36,6 @@ public class Movimento : MonoBehaviour
 
     private bool controlesBloqueados;
 
-    [Header("Sons")]
-    [SerializeField] private float intervaloPassos = 0.32f;
-    private PlayerSounds playerSounds;
-    private float passoTimer;
-
     private void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
@@ -52,7 +47,6 @@ public class Movimento : MonoBehaviour
         personagemCollider = GetComponent<Collider2D>();
         temParametroMovendo = HasAnimatorParameter(movendoHash);
         temParametroSaltando = HasAnimatorParameter(saltandoHash);
-        playerSounds = GetComponent<PlayerSounds>();
 
         GarantirPeDoPersonagem();
         TentarEncontrarTilemapLimiteEsquerdo();
@@ -90,7 +84,6 @@ public class Movimento : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.Space) && estaNoChao)
         {
             rb.AddForce(Vector2.up * 600);
-            playerSounds?.PlayPulo();
         }
 
         if (Input.GetKeyDown(teclaAcaoEspecial))
@@ -99,8 +92,6 @@ public class Movimento : MonoBehaviour
         }
 
         estaNoChao = Physics2D.OverlapCircle(peDoPersonagem.position, 0.2f, chaoLayer);
-
-        AtualizarPassos();
 
         if (PodeAtualizarAnimacaoMovimento())
         {
@@ -113,23 +104,6 @@ public class Movimento : MonoBehaviour
                 spriteRenderer.flipX = false;
             else if (horizontalInput < 0)
                 spriteRenderer.flipX = true;
-        }
-    }
-
-    private void AtualizarPassos()
-    {
-        if (estaNoChao && horizontalInput != 0f)
-        {
-            passoTimer -= Time.deltaTime;
-            if (passoTimer <= 0f)
-            {
-                playerSounds?.PlayPasso();
-                passoTimer = intervaloPassos;
-            }
-        }
-        else
-        {
-            passoTimer = 0f;
         }
     }
 

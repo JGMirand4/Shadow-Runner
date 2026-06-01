@@ -190,7 +190,7 @@ Rigidbody2D:
   m_Mass: 1
   m_LinearDamping: 0
   m_AngularDamping: 0.05
-  m_GravityScale: 3
+  m_GravityScale: 1
   m_Material: {fileID: 0}
   m_IncludeLayers:
     serializedVersion: 2
@@ -258,6 +258,7 @@ MonoBehaviour:
     serializedVersion: 2
     m_Bits: 64
   checkRadius: 0.2
+  wallCheckDistance: 0.15
   dashPower: 20
   dashTime: 0.2
   dashCooldown: 1
@@ -284,10 +285,10 @@ MonoBehaviour:
   suavizacao: 0.2
   antecipacaoHorizontal: 0.6
   zoomOrtografico: 4.1
-  limiteEsquerdo: -5.8
-  limiteDireito: 5.8
   limiteInferior: 0.2
   limiteSuperior: 1.4
+  nomeTilemapLimiteEsquerdo: "Cen\xE1rio Tilemap"
+  margemVisualEsquerda: 2
 --- !u!1 &1456970486813575709
 GameObject:
   m_ObjectHideFlags: 0
