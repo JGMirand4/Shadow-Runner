@@ -5,7 +5,7 @@ public class ThrownWeapon : MonoBehaviour
     [Header("Configurações do Arremesso")]
     public float speed = 15f;           // Velocidade do voo
     public float spinSpeed = -720f;     // Velocidade do giro (graus por segundo)
-    public float lifetime = 2f;         // Tempo de vida antes de sumir
+    public float lifetime = 2f;             // Tempo de vida antes de sumir
 
     private Rigidbody2D rb;
 
