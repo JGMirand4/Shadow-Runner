@@ -43,6 +43,11 @@ public class PlayerMovement : MonoBehaviour
     private Animator anim;
     private Collider2D col;
     private float originalGravity;
+    private PlayerSounds playerSounds;
+
+    [Header("Sons")]
+    [SerializeField] private float intervaloPassos = 0.32f;
+    private float passoTimer;
 
     void Start()
     {
@@ -50,6 +55,7 @@ public class PlayerMovement : MonoBehaviour
         anim = GetComponent<Animator>();
         col = GetComponent<Collider2D>();
         originalGravity = rb.gravityScale;
+        playerSounds = GetComponent<PlayerSounds>();
     }
 
     void Update()
@@ -73,10 +79,26 @@ public class PlayerMovement : MonoBehaviour
         anim.SetBool("IsGrounded", isGrounded);
         anim.SetFloat("VelocityY", rb.linearVelocity.y);
 
+        // Passos
+        if (isGrounded && moveInput != 0f)
+        {
+            passoTimer -= Time.deltaTime;
+            if (passoTimer <= 0f)
+            {
+                playerSounds?.PlayPasso();
+                passoTimer = intervaloPassos;
+            }
+        }
+        else
+        {
+            passoTimer = 0f;
+        }
+
         // Comando de pulo
         if (Input.GetKeyDown(KeyCode.Space) && isGrounded)
         {
             rb.linearVelocity = new Vector2(rb.linearVelocity.x, jumpForce);
+            playerSounds?.PlayPulo();
 
             if (jumpDustPrefab != null)
             {
@@ -160,7 +182,8 @@ public class PlayerMovement : MonoBehaviour
     {
         canDash = false;
         isDashing = true;
-        
+        playerSounds?.PlayDash();
+
         float gravityBefore = rb.gravityScale;
         rb.gravityScale = 0f;
 
