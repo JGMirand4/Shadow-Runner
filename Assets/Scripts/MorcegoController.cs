@@ -460,6 +460,8 @@ public class MorcegoController : MonoBehaviour
         if (col.CompareTag("Player"))
         {
             Movimento movimentoPlayer = col.GetComponent<Movimento>() ?? col.GetComponentInParent<Movimento>();
+            ShadowHunterController shadowCtrl = col.GetComponent<ShadowHunterController>()
+                ?? col.GetComponentInParent<ShadowHunterController>();
 
             bool veioDeCima = false;
             bool estaCaindo = false;
@@ -469,13 +471,30 @@ public class MorcegoController : MonoBehaviour
                 veioDeCima = movimentoPlayer.AlturaDoPe() > transform.position.y + 0.1f;
                 estaCaindo = movimentoPlayer.EstaCaindo();
             }
+            else if (shadowCtrl != null)
+            {
+                veioDeCima = shadowCtrl.AlturaDoPe() > transform.position.y + 0.1f;
+                estaCaindo = shadowCtrl.EstaCaindo();
+            }
 
-            if (movimentoPlayer != null && veioDeCima && estaCaindo)
+            if (veioDeCima && estaCaindo)
             {
                 if (PodeReceberDano())
                     Derrotar(recompensaPontos, recompensaEssencia);
 
-                movimentoPlayer.QuicarAposPisar();
+                if (movimentoPlayer != null)
+                    movimentoPlayer.QuicarAposPisar();
+                else
+                    shadowCtrl?.QuicarAposPisar();
+
+                return;
+            }
+
+            ShadowHunterCombat shadowCombat = col.GetComponent<ShadowHunterCombat>()
+                ?? col.GetComponentInParent<ShadowHunterCombat>();
+            if (shadowCombat != null)
+            {
+                shadowCombat.TakeDamage(1);
                 return;
             }
 

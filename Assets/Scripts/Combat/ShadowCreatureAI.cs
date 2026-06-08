@@ -179,10 +179,16 @@ public class ShadowCreatureAI : MonoBehaviour
 
     private void ApplyDamageToPlayer()
     {
-        PlayerCombat playerCombat = player.GetComponent<PlayerCombat>();
+        ShadowHunterCombat shadowCombat = player.GetComponent<ShadowHunterCombat>()
+            ?? player.GetComponentInParent<ShadowHunterCombat>();
+        if (shadowCombat != null)
+        {
+            shadowCombat.TakeDamage(attackDamage);
+            return;
+        }
 
-        if (playerCombat == null)
-            playerCombat = player.GetComponentInParent<PlayerCombat>();
+        PlayerCombat playerCombat = player.GetComponent<PlayerCombat>()
+            ?? player.GetComponentInParent<PlayerCombat>();
 
         if (playerCombat != null)
             playerCombat.TakeDamage(attackDamage);

@@ -18,6 +18,8 @@ public class MorcegoPatrulhaController : MonoBehaviour
 
     [Header("Altura (patrulha)")]
     [SerializeField] private bool alinharAlturaComJogador = true;
+    [SerializeField] private float alturaVooPadrao = 2.2f;
+    [SerializeField] private float alturaMinimaAcimaDoChao = 1.4f;
     [SerializeField] private float offsetAlturaJogador = -0.45f;
 
     [Header("Detecção de Parede")]
@@ -135,6 +137,8 @@ public class MorcegoPatrulhaController : MonoBehaviour
             case Estado.Perseguindo: ExecutarPerseguicao(); break;
             case Estado.Retornando:  ExecutarRetorno();     break;
         }
+
+        LimitarAlturaMinima();
     }
 
     private void AtualizarEstado()
@@ -195,10 +199,11 @@ public class MorcegoPatrulhaController : MonoBehaviour
     {
         if (jogador == null) return;
 
-        Vector2 alvo = new Vector2(
-            jogador.position.x,
-            jogador.position.y + alturaOffsetPerseguicao
-        );
+        float alvoY = jogador.position.y + alturaOffsetPerseguicao;
+        float minY = ObterAlturaMinimaPermitida();
+        alvoY = Mathf.Max(alvoY, minY);
+
+        Vector2 alvo = new Vector2(jogador.position.x, alvoY);
 
         Vector2 direcao = (alvo - (Vector2)transform.position).normalized;
         rb.linearVelocity = direcao * velocidadePerseguicao;
@@ -292,7 +297,13 @@ public class MorcegoPatrulhaController : MonoBehaviour
         {
             Vector3Int celula = new Vector3Int(cellX, y, 0);
             if (!cenarioTilemap.HasTile(celula)) continue;
-            pontoMundo = cenarioTilemap.GetCellCenterWorld(celula);
+
+            Vector3 cantoInferior = cenarioTilemap.CellToWorld(celula);
+            Vector3 tamanhoCelula = cenarioTilemap.layoutGrid.cellSize;
+            pontoMundo = new Vector3(
+                cantoInferior.x + tamanhoCelula.x * 0.5f,
+                cantoInferior.y + tamanhoCelula.y,
+                cantoInferior.z);
             return true;
         }
         pontoMundo = Vector3.zero;
@@ -324,16 +335,34 @@ public class MorcegoPatrulhaController : MonoBehaviour
         if (configuradoComoGerado) { alturaAlinhada = true; return; }
         if (!alinharAlturaComJogador) { alturaAlinhada = true; return; }
 
-        Transform jog = GameManager.Instance?.JogadorAtual
-                     ?? GameObject.FindGameObjectWithTag("Player")?.transform;
+        float altura = TerrenoAlinhamento.ObterAlturaVoo(
+            transform.position.x,
+            alturaVooPadrao,
+            alturaMinimaAcimaDoChao);
 
-        if (jog == null) return;
-
-        Collider2D jogCol = jog.GetComponent<Collider2D>() ?? jog.GetComponentInChildren<Collider2D>();
-        float alturaJog = jogCol != null ? jogCol.bounds.center.y : jog.position.y;
-
-        transform.position = new Vector3(transform.position.x, alturaJog + offsetAlturaJogador, transform.position.z);
+        transform.position = new Vector3(transform.position.x, altura, transform.position.z);
         alturaAlinhada = true;
+    }
+
+    private float ObterAlturaMinimaPermitida()
+    {
+        float topo = TerrenoAlinhamento.ObterTopoSuperficie(transform.position.x, transform.position.y + 10f);
+        if (float.IsNegativeInfinity(topo))
+            return posicaoBase.y;
+
+        return topo + alturaMinimaAcimaDoChao;
+    }
+
+    private void LimitarAlturaMinima()
+    {
+        float minY = ObterAlturaMinimaPermitida();
+        if (transform.position.y >= minY)
+            return;
+
+        transform.position = new Vector3(transform.position.x, minY, transform.position.z);
+
+        if (rb != null)
+            rb.linearVelocity = new Vector2(rb.linearVelocity.x, Mathf.Max(0f, rb.linearVelocity.y));
     }
 
     private void VerificarLimiteDaPatrulha()
@@ -410,21 +439,26 @@ public class MorcegoPatrulhaController : MonoBehaviour
         if (EstaNaLayerSelecionada(other.gameObject.layer, camadaParedeOuTilemap)) Virar();
     }
 
-    private void OnTriggerStay2D(Collider2D other)
-    {
-        if (usarComoGerador || morto) return;
-        if (other.CompareTag("Player")) VerificarContatoComPlayer(other);
-    }
-
     private void VerificarContatoComPlayer(Collider2D playerCollider)
     {
         PlayerMovement ctrl = playerCollider.GetComponent<PlayerMovement>()
                            ?? playerCollider.GetComponentInParent<PlayerMovement>();
         if (ctrl != null && ctrl.IsDashing) { ReceberAtaqueEspada(); return; }
 
+        ShadowHunterController shadowCtrl = playerCollider.GetComponent<ShadowHunterController>()
+                                        ?? playerCollider.GetComponentInParent<ShadowHunterController>();
+        if (shadowCtrl != null && shadowCtrl.IsDashing) { ReceberAtaqueEspada(); return; }
+
         PlayerCombat combat = playerCollider.GetComponent<PlayerCombat>()
                            ?? playerCollider.GetComponentInParent<PlayerCombat>();
         if (combat != null && combat.isDashing) { ReceberAtaqueEspada(); return; }
+
+        ShadowHunterCombat shadowCombat = playerCollider.GetComponent<ShadowHunterCombat>()
+                                        ?? playerCollider.GetComponentInParent<ShadowHunterCombat>();
+        if (shadowCombat != null && shadowCombat.isDashing) { ReceberAtaqueEspada(); return; }
+
+        if (!InimigoContatoUtil.PodeCausarDanoCorpoACorpo(col, playerCollider))
+            return;
 
         BaterNoPlayer(playerCollider);
     }
@@ -439,9 +473,16 @@ public class MorcegoPatrulhaController : MonoBehaviour
 
         GameManager.Instance?.RemoverPontos(pontosAoEncostarNoPlayer);
 
-        PlayerCombat combat = playerCollider.GetComponent<PlayerCombat>()
-                           ?? playerCollider.GetComponentInParent<PlayerCombat>();
-        combat?.TakeDamage(1);
+        ShadowHunterCombat shadowCombat = playerCollider.GetComponent<ShadowHunterCombat>()
+                                        ?? playerCollider.GetComponentInParent<ShadowHunterCombat>();
+        if (shadowCombat != null)
+            shadowCombat.TakeDamage(1);
+        else
+        {
+            PlayerCombat combat = playerCollider.GetComponent<PlayerCombat>()
+                               ?? playerCollider.GetComponentInParent<PlayerCombat>();
+            combat?.TakeDamage(1);
+        }
 
         EmpurrarPlayer(playerCollider);
     }
@@ -457,12 +498,20 @@ public class MorcegoPatrulhaController : MonoBehaviour
     {
         if (playerCollider == null) return;
 
+        Vector2 dir = playerCollider.transform.position - transform.position;
+        if (Mathf.Abs(dir.x) < 0.01f) dir.x = -direcaoAtual;
+
+        ShadowHunterController shadowCtrl = playerCollider.GetComponent<ShadowHunterController>()
+                                        ?? playerCollider.GetComponentInParent<ShadowHunterController>();
+        if (shadowCtrl != null)
+        {
+            shadowCtrl.ReceberEmpurrao(dir, forcaEmpurraoHorizontal, forcaEmpurraoVertical);
+            return;
+        }
+
         Movimento mov = playerCollider.GetComponent<Movimento>()
                      ?? playerCollider.GetComponentInParent<Movimento>();
         if (mov == null) return;
-
-        Vector2 dir = playerCollider.transform.position - transform.position;
-        if (Mathf.Abs(dir.x) < 0.01f) dir.x = -direcaoAtual;
 
         mov.ReceberEmpurrao(dir, forcaEmpurraoHorizontal, forcaEmpurraoVertical);
     }

@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using UnityEngine;
 
@@ -7,6 +8,7 @@ public class PlayerMovement : MonoBehaviour
     public float speed = 8f;
     private float moveInput;
     private float lastDirection = 1f;
+    public int FacingDirection => lastDirection >= 0f ? 1 : -1;
 
     [Header("Mecânica de Pulo")]
     public float jumpForce = 14f;
@@ -26,6 +28,7 @@ public class PlayerMovement : MonoBehaviour
     private bool canDash = true;
     private bool isDashing;
     public bool IsDashing => isDashing;
+    public event Action OnDashStarted;
 
     [Header("Efeitos Visuais")]
     public GameObject dustPrefab;
@@ -44,6 +47,7 @@ public class PlayerMovement : MonoBehaviour
     private Collider2D col;
     private float originalGravity;
     private PlayerSounds playerSounds;
+    private PlayerCombat playerCombat;
 
     [Header("Sons")]
     [SerializeField] private float intervaloPassos = 0.32f;
@@ -56,6 +60,7 @@ public class PlayerMovement : MonoBehaviour
         col = GetComponent<Collider2D>();
         originalGravity = rb.gravityScale;
         playerSounds = GetComponent<PlayerSounds>();
+        playerCombat = GetComponent<PlayerCombat>();
     }
 
     void Update()
@@ -64,6 +69,9 @@ public class PlayerMovement : MonoBehaviour
 
         // Movimentação horizontal
         moveInput = Input.GetAxisRaw("Horizontal");
+
+        if (playerCombat != null && playerCombat.IsAttacking)
+            moveInput = 0f;
         //rb.linearVelocity = new Vector2(moveInput * speed, rb.linearVelocity.y);
 
         if (moveInput != 0) 
@@ -149,18 +157,62 @@ public class PlayerMovement : MonoBehaviour
     {
         if (isDashing) return;
 
-        float velX = moveInput * speed;
-
-        if (!isGrounded && velX != 0f)
+        if (playerCombat != null && playerCombat.IsAttacking)
         {
-            Vector2 direcao = velX > 0 ? Vector2.right : Vector2.left;
-            float meiaLargura = col != null ? col.bounds.extents.x : 0.2f;
-            bool paredeNaFrente = Physics2D.Raycast(transform.position, direcao, meiaLargura + wallCheckDistance, whatIsGround);
-            if (paredeNaFrente)
-                velX = 0f;
+            rb.linearVelocity = new Vector2(0f, rb.linearVelocity.y);
+            return;
         }
 
+        float velX = moveInput * speed;
+
+        if (velX != 0f && EstaBloqueadoPorParede(velX))
+            velX = 0f;
+
         rb.linearVelocity = new Vector2(velX, rb.linearVelocity.y);
+    }
+
+    private bool EstaBloqueadoPorParede(float velX)
+    {
+        if (col == null)
+            return false;
+
+        Vector2 direcao = velX > 0f ? Vector2.right : Vector2.left;
+        Bounds bounds = col.bounds;
+        float distancia = bounds.extents.x + wallCheckDistance;
+
+        Vector2 origemPe = new Vector2(bounds.center.x, bounds.min.y + 0.08f);
+        Vector2 origemCorpo = new Vector2(bounds.center.x, bounds.center.y);
+        Vector2 origemCabeca = new Vector2(bounds.center.x, bounds.max.y - 0.08f);
+
+        return Physics2D.Raycast(origemPe, direcao, distancia, whatIsGround)
+            || Physics2D.Raycast(origemCorpo, direcao, distancia, whatIsGround)
+            || Physics2D.Raycast(origemCabeca, direcao, distancia, whatIsGround);
+    }
+
+    private void OnCollisionStay2D(Collision2D collision)
+    {
+        if (isDashing || !isGrounded || col == null)
+            return;
+
+        int layer = collision.collider.gameObject.layer;
+        if ((whatIsGround.value & (1 << layer)) == 0)
+            return;
+
+        foreach (ContactPoint2D contato in collision.contacts)
+        {
+            if (Mathf.Abs(contato.normal.x) < 0.5f)
+                continue;
+
+            bool empurrandoParede = (contato.normal.x < 0f && moveInput > 0f)
+                                 || (contato.normal.x > 0f && moveInput < 0f);
+
+            if (!empurrandoParede)
+                continue;
+
+            rb.linearVelocity = new Vector2(0f, rb.linearVelocity.y);
+            transform.position += new Vector3(contato.normal.x * 0.015f, 0f, 0f);
+            break;
+        }
     }
 
     // Função chamada pelo Animation Event no frame exato do arremesso
@@ -182,6 +234,7 @@ public class PlayerMovement : MonoBehaviour
     {
         canDash = false;
         isDashing = true;
+        OnDashStarted?.Invoke();
         playerSounds?.PlayDash();
 
         float gravityBefore = rb.gravityScale;

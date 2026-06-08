@@ -7,6 +7,8 @@ public class PlayerCombat : MonoBehaviour
 {
     [Header("Ataque Melee")]
     [SerializeField] private Transform attackPoint;
+    [SerializeField] private float attackPointOffsetX = 0.65f;
+    [SerializeField] private float attackPointOffsetY = 1.5f;
     [SerializeField] private float attackRadius = 0.6f;
     [SerializeField] private LayerMask enemyLayer;
     [SerializeField] private int attackDamage = 1;
@@ -14,11 +16,18 @@ public class PlayerCombat : MonoBehaviour
     [SerializeField] private KeyCode attackKey = KeyCode.J;
     [SerializeField] private bool usarAtaqueMelee = false;
 
-    [Header("Dash")]
-    [SerializeField] private float dashSpeed = 14f;
-    [SerializeField] private float dashDuration = 0.15f;
-    [SerializeField] private float dashCooldown = 1.5f;
-    [SerializeField] private KeyCode dashKey = KeyCode.LeftShift;
+    [Header("Combo Melee")]
+    [SerializeField] private float comboWindow = 0.5f;
+    [SerializeField] private float attackLockDuration = 0.35f;
+    [SerializeField] private string attack1TriggerName = "Attack1";
+    [SerializeField] private string attack2TriggerName = "Attack2";
+    [SerializeField] private string attack3TriggerName = "Attack3";
+
+    [Header("Impacto")]
+    [SerializeField] private float knockbackForce = 4f;
+    [SerializeField] private float knockbackVerticalBoost = 0.5f;
+
+    [Header("Dash (dano ao colidir)")]
     [SerializeField] private int dashDamage = 1;
 
     [Header("Vida")]
@@ -37,21 +46,33 @@ public class PlayerCombat : MonoBehaviour
     private Rigidbody2D rb;
     private Animator animator;
     private AnimacaoPersonagemPorCodigo animacaoPorCodigo;
+    private Movimento movimento;
+    private PlayerMovement playerMovement;
+    private AtaqueEspada ataqueEspada;
     private Color originalSpriteColor;
     private int currentHealth;
     private int facingDirection = 1;
     private float nextAttackTime;
-    private float nextDashTime;
     private float invulnerableUntil;
-    private float dashEndTime;
     private Coroutine invulnerabilityRoutine;
 
+    private int comboStep;
+    private float comboWindowEnd;
+    private bool isAttacking;
+
     private int attackTriggerHash;
+    private int attack1TriggerHash;
+    private int attack2TriggerHash;
+    private int attack3TriggerHash;
     private int hurtTriggerHash;
     private int deathTriggerHash;
     private HashSet<int> dashHitIds = new HashSet<int>();
+    private Coroutine attackLockRoutine;
 
-    public bool isDashing { get; private set; }
+    public bool UsaAtaqueMelee => usarAtaqueMelee;
+    public bool IsAttacking => isAttacking;
+    public bool isDashing => (movimento != null && movimento.IsDashing)
+                           || (playerMovement != null && playerMovement.IsDashing);
     public bool IsDead { get; private set; }
     public int MaxHealth => maxHealth;
     public int CurrentHealth => currentHealth;
@@ -63,15 +84,39 @@ public class PlayerCombat : MonoBehaviour
         rb = GetComponent<Rigidbody2D>();
         animator = GetComponent<Animator>();
         animacaoPorCodigo = GetComponent<AnimacaoPersonagemPorCodigo>();
-        CacheAttackPoint();
+        movimento = GetComponent<Movimento>();
+        playerMovement = GetComponent<PlayerMovement>();
+        ataqueEspada = GetComponent<AtaqueEspada>();
+        GarantirAttackPoint();
         CacheVisualRenderer();
+        SyncCombatReferencesFromAtaqueEspada();
         CacheAnimatorHashes();
         currentHealth = maxHealth;
+    }
+
+    private void LateUpdate()
+    {
+        AtualizarPosicaoAttackPoint();
     }
 
     private void Start()
     {
         NotifyHealthChanged();
+
+        if (movimento != null)
+            movimento.OnDashStarted += HandleDashStarted;
+
+        if (playerMovement != null)
+            playerMovement.OnDashStarted += HandleDashStarted;
+    }
+
+    private void OnDestroy()
+    {
+        if (movimento != null)
+            movimento.OnDashStarted -= HandleDashStarted;
+
+        if (playerMovement != null)
+            playerMovement.OnDashStarted -= HandleDashStarted;
     }
 
     private void Update()
@@ -79,20 +124,28 @@ public class PlayerCombat : MonoBehaviour
         if (IsDead)
             return;
 
-        UpdateFacingDirection();
-        TryMeleeAttack();
-        TryStartDash();
+        if (comboStep > 0 && Time.time > comboWindowEnd)
+            comboStep = 0;
 
-        if (isDashing && Time.time >= dashEndTime)
-            isDashing = false;
+        UpdateFacingDirection();
+        TryMeleeComboAttack();
     }
 
-    private void FixedUpdate()
+    private void SyncCombatReferencesFromAtaqueEspada()
     {
-        if (!isDashing || IsDead)
+        if (ataqueEspada == null)
             return;
 
-        rb.linearVelocity = new Vector2(facingDirection * dashSpeed, rb.linearVelocity.y);
+        if (attackPoint == null)
+            attackPoint = ataqueEspada.transform.Find("PontoAtaque");
+
+        if (enemyLayer.value == 0 && ataqueEspada.CamadaInimigos.value != 0)
+            enemyLayer = ataqueEspada.CamadaInimigos;
+    }
+
+    private void HandleDashStarted()
+    {
+        dashHitIds.Clear();
     }
 
     private void CacheVisualRenderer()
@@ -110,23 +163,74 @@ public class PlayerCombat : MonoBehaviour
     private void CacheAnimatorHashes()
     {
         attackTriggerHash = Animator.StringToHash(attackTriggerName);
+        attack1TriggerHash = Animator.StringToHash(attack1TriggerName);
+        attack2TriggerHash = Animator.StringToHash(attack2TriggerName);
+        attack3TriggerHash = Animator.StringToHash(attack3TriggerName);
         hurtTriggerHash = Animator.StringToHash(hurtTriggerName);
         deathTriggerHash = Animator.StringToHash(deathTriggerName);
     }
 
-    private void CacheAttackPoint()
+    private void GarantirAttackPoint()
     {
         if (attackPoint != null)
             return;
 
         Transform pontoEncontrado = transform.Find("AttackPoint");
 
+        if (pontoEncontrado == null)
+            pontoEncontrado = transform.Find("PontoAtaque");
+
+        if (pontoEncontrado == null)
+            pontoEncontrado = transform.Find("FirePoint");
+
         if (pontoEncontrado != null)
+        {
             attackPoint = pontoEncontrado;
+            return;
+        }
+
+        GameObject novoPonto = new GameObject("AttackPoint");
+        novoPonto.transform.SetParent(transform);
+        novoPonto.transform.localPosition = new Vector3(attackPointOffsetX, attackPointOffsetY, 0f);
+        attackPoint = novoPonto.transform;
+    }
+
+    private void AtualizarPosicaoAttackPoint()
+    {
+        if (attackPoint == null)
+            return;
+
+        float offsetX = Mathf.Abs(attackPointOffsetX);
+        if (offsetX < 0.01f)
+            offsetX = 0.65f;
+
+        attackPoint.localPosition = new Vector3(
+            facingDirection < 0 ? -offsetX : offsetX,
+            attackPointOffsetY,
+            0f
+        );
+    }
+
+    private Vector2 GetAttackWorldPosition()
+    {
+        if (attackPoint != null)
+            return attackPoint.position;
+
+        float offsetX = Mathf.Abs(attackPointOffsetX);
+        return new Vector2(
+            transform.position.x + offsetX * facingDirection,
+            transform.position.y + attackPointOffsetY
+        );
     }
 
     private void UpdateFacingDirection()
     {
+        if (playerMovement != null)
+        {
+            facingDirection = playerMovement.FacingDirection;
+            return;
+        }
+
         float horizontal = Input.GetAxisRaw("Horizontal");
 
         if (horizontal > 0f)
@@ -137,51 +241,154 @@ public class PlayerCombat : MonoBehaviour
             facingDirection = visualRenderer.flipX ? -1 : 1;
     }
 
-    private void TryMeleeAttack()
+    private void TryMeleeComboAttack()
     {
         if (!usarAtaqueMelee)
-            return;
-
-        if (Time.time < nextAttackTime)
             return;
 
         if (!Input.GetMouseButtonDown(0) && !Input.GetKeyDown(attackKey))
             return;
 
-        nextAttackTime = Time.time + attackCooldown;
-        TriggerAnimator(attackTriggerHash, attackTriggerName);
-
-        if (attackPoint == null)
+        if (comboStep == 0 && Time.time < nextAttackTime)
             return;
 
-        Collider2D[] hits = Physics2D.OverlapCircleAll(attackPoint.position, attackRadius, enemyLayer);
+        int nextStep = comboStep + 1;
 
-        foreach (Collider2D hit in hits)
+        if (nextStep > 3)
+            nextStep = 1;
+
+        ExecuteComboAttack(nextStep);
+
+        comboStep = nextStep;
+        comboWindowEnd = Time.time + comboWindow;
+
+        if (nextStep >= 3)
         {
-            ShadowCreatureAI enemy = hit.GetComponent<ShadowCreatureAI>();
-
-            if (enemy == null)
-                enemy = hit.GetComponentInParent<ShadowCreatureAI>();
-
-            if (enemy != null)
-                enemy.TakeDamage(attackDamage);
+            comboStep = 0;
+            nextAttackTime = Time.time + attackCooldown;
         }
     }
 
-    private void TryStartDash()
+    private void ExecuteComboAttack(int step)
     {
-        if (isDashing || Time.time < nextDashTime)
+        isAttacking = true;
+        TriggerComboAnimation(step);
+        ApplyMeleeHits(step);
+
+        if (attackLockRoutine != null)
+            StopCoroutine(attackLockRoutine);
+
+        attackLockRoutine = StartCoroutine(ReleaseAttackLock());
+    }
+
+    private IEnumerator ReleaseAttackLock()
+    {
+        yield return new WaitForSeconds(attackLockDuration);
+        isAttacking = false;
+        attackLockRoutine = null;
+    }
+
+    private void TriggerComboAnimation(int step)
+    {
+        if (animacaoPorCodigo != null && animacaoPorCodigo.UsaAnimacaoPorCodigo)
+        {
+            animacaoPorCodigo.TocarAtaqueCombo(step);
+            return;
+        }
+
+        if (animator != null && playerMovement != null)
+            animator.SetFloat("DirectionX", playerMovement.FacingDirection);
+
+        int triggerHash = step switch
+        {
+            1 => attack1TriggerHash,
+            2 => attack2TriggerHash,
+            3 => attack3TriggerHash,
+            _ => attackTriggerHash
+        };
+
+        string fallbackName = step switch
+        {
+            1 => attack1TriggerName,
+            2 => attack2TriggerName,
+            3 => attack3TriggerName,
+            _ => attackTriggerName
+        };
+
+        if (!TriggerAnimator(triggerHash, fallbackName))
+            TriggerAnimator(attackTriggerHash, attackTriggerName);
+    }
+
+    private void ApplyMeleeHits(int step)
+    {
+        Vector2 hitPosition = GetAttackWorldPosition();
+
+        Collider2D[] hits = enemyLayer.value == 0
+            ? Physics2D.OverlapCircleAll(hitPosition, attackRadius)
+            : Physics2D.OverlapCircleAll(hitPosition, attackRadius, enemyLayer);
+
+        HashSet<GameObject> alreadyHit = new HashSet<GameObject>();
+
+        foreach (Collider2D hit in hits)
+        {
+            if (hit == null)
+                continue;
+
+            GameObject root = hit.attachedRigidbody != null
+                ? hit.attachedRigidbody.gameObject
+                : hit.transform.root.gameObject;
+
+            if (!alreadyHit.Add(root))
+                continue;
+
+            ProcessEnemyHit(hit, attackDamage, step);
+        }
+    }
+
+    private void ProcessEnemyHit(Collider2D hit, int damage, int comboStepForKnockback)
+    {
+        MorcegoPatrulhaController bat = hit.GetComponent<MorcegoPatrulhaController>()
+                                     ?? hit.GetComponentInParent<MorcegoPatrulhaController>();
+        if (bat != null)
+        {
+            bat.ReceberAtaqueEspada();
+            ApplyKnockback(hit);
+            return;
+        }
+
+        MorcegoController morcego = hit.GetComponent<MorcegoController>()
+                                 ?? hit.GetComponentInParent<MorcegoController>();
+        if (morcego != null)
+        {
+            morcego.ReceberAtaqueEspada();
+            ApplyKnockback(hit);
+            return;
+        }
+
+        ShadowCreatureAI enemy = hit.GetComponent<ShadowCreatureAI>()
+                              ?? hit.GetComponentInParent<ShadowCreatureAI>();
+        if (enemy != null)
+        {
+            enemy.TakeDamage(damage);
+            ApplyKnockback(hit, comboStepForKnockback);
+        }
+    }
+
+    private void ApplyKnockback(Collider2D hit, int comboMultiplier = 1)
+    {
+        Rigidbody2D enemyRb = hit.attachedRigidbody;
+
+        if (enemyRb == null)
+            enemyRb = hit.GetComponent<Rigidbody2D>() ?? hit.GetComponentInParent<Rigidbody2D>();
+
+        if (enemyRb == null)
             return;
 
-        if (!Input.GetKeyDown(dashKey))
-            return;
+        Vector2 knockDirection = new Vector2(facingDirection, knockbackVerticalBoost).normalized;
+        float scaledForce = knockbackForce * (1f + (comboMultiplier - 1) * 0.15f);
 
-        isDashing = true;
-        dashHitIds.Clear();
-        dashEndTime = Time.time + dashDuration;
-        nextDashTime = Time.time + dashCooldown;
-        rb.linearVelocity = new Vector2(facingDirection * dashSpeed, rb.linearVelocity.y);
-        Debug.Log($"[Player] Dash iniciado, isDashing={isDashing}, dir={facingDirection}");
+        enemyRb.linearVelocity = new Vector2(enemyRb.linearVelocity.x, enemyRb.linearVelocity.y);
+        enemyRb.AddForce(knockDirection * scaledForce, ForceMode2D.Impulse);
     }
 
     public void TakeDamage(int damage)
@@ -192,7 +399,7 @@ public class PlayerCombat : MonoBehaviour
         currentHealth = Mathf.Max(0, currentHealth - damage);
         invulnerableUntil = Time.time + invulnerabilityDuration;
 
-        if (animacaoPorCodigo != null)
+        if (animacaoPorCodigo != null && animacaoPorCodigo.UsaAnimacaoPorCodigo)
             animacaoPorCodigo.TocarHit();
         else
             TriggerAnimator(hurtTriggerHash);
@@ -201,6 +408,15 @@ public class PlayerCombat : MonoBehaviour
 
         if (currentHealth <= 0)
             BeginDeathSequence();
+    }
+
+    public void MorrerPorLimbo()
+    {
+        if (IsDead)
+            return;
+
+        currentHealth = 0;
+        BeginDeathSequence();
     }
 
     public void Heal(int amount)
@@ -218,7 +434,8 @@ public class PlayerCombat : MonoBehaviour
             return;
 
         IsDead = true;
-        isDashing = false;
+        isAttacking = false;
+        comboStep = 0;
 
         if (invulnerabilityRoutine != null)
         {
@@ -227,7 +444,7 @@ public class PlayerCombat : MonoBehaviour
         }
 
         RestoreSpriteColor();
-        if (animacaoPorCodigo != null)
+        if (animacaoPorCodigo != null && animacaoPorCodigo.UsaAnimacaoPorCodigo)
             animacaoPorCodigo.TocarMorte();
         else
             TriggerAnimator(deathTriggerHash);
@@ -311,21 +528,25 @@ public class PlayerCombat : MonoBehaviour
 
         ShadowCreatureAI shadow = other.GetComponent<ShadowCreatureAI>()
                                ?? other.GetComponentInParent<ShadowCreatureAI>();
-        if (shadow != null) shadow.TakeDamage(dashDamage);
+        if (shadow != null)
+        {
+            shadow.TakeDamage(dashDamage);
+            ApplyKnockback(other, 2);
+        }
     }
 
-    private void TriggerAnimator(int triggerHash, string fallbackStateName = "")
+    private bool TriggerAnimator(int triggerHash, string fallbackStateName = "")
     {
         if (animator == null)
-            return;
+            return false;
 
         if (HasAnimatorParameter(triggerHash))
         {
             animator.SetTrigger(triggerHash);
-            return;
+            return true;
         }
 
-        TryCrossFadeState(fallbackStateName, 0f);
+        return TryCrossFadeState(fallbackStateName, 0f);
     }
 
     private bool HasAnimatorParameter(int parameterHash)
@@ -372,10 +593,7 @@ public class PlayerCombat : MonoBehaviour
 
     private void OnDrawGizmosSelected()
     {
-        if (attackPoint == null)
-            return;
-
         Gizmos.color = Color.red;
-        Gizmos.DrawWireSphere(attackPoint.position, attackRadius);
+        Gizmos.DrawWireSphere(GetAttackWorldPosition(), attackRadius);
     }
 }

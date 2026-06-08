@@ -30,6 +30,7 @@ public class GameManager : MonoBehaviour
         if (Instance == null)
         {
             Instance = this;
+            OcultarTextosLegados();
         }
         else
         {
@@ -44,6 +45,7 @@ public class GameManager : MonoBehaviour
         DontDestroyOnLoad(hudGO);
         healthBar = hudGO.AddComponent<HealthBar>();
 
+        OcultarTextosLegados();
         SpawnarPersonagem();
         AtualizarHUD();
     }
@@ -137,19 +139,17 @@ public class GameManager : MonoBehaviour
 
     void AtualizarHUD()
     {
-        if (pontuacaoTexto != null)
-            pontuacaoTexto.text = $"Pontos: {Pontuacao}";
+        if (JogadorAtual == null)
+            return;
 
-        if (essenciaTexto != null)
-            essenciaTexto.text = $"Essencia: {Essencia}";
+        ShadowHunterCombat shadowCombat = JogadorAtual.GetComponent<ShadowHunterCombat>();
+        if (shadowCombat != null)
+        {
+            AtualizarVidaJogador(shadowCombat.CurrentHealth, shadowCombat.MaxHealth);
+            return;
+        }
 
-        if (ondasTexto != null)
-            ondasTexto.text = $"Onda: {OndaAtual}";
-
-        PlayerCombat playerCombat = JogadorAtual != null
-            ? JogadorAtual.GetComponent<PlayerCombat>()
-            : null;
-
+        PlayerCombat playerCombat = JogadorAtual.GetComponent<PlayerCombat>();
         if (playerCombat != null)
             AtualizarVidaJogador(playerCombat.CurrentHealth, playerCombat.MaxHealth);
     }
@@ -162,5 +162,31 @@ public class GameManager : MonoBehaviour
         resumoGameOverTexto.text =
             $"Morcegos derrotados: {MorcegosDerrotados}\n" +
             $"Tempo sobrevivido: {TempoDejogo:F1}s";
+    }
+
+    private void OcultarTextosLegados()
+    {
+        DestruirSeExistir(pontuacaoTexto);
+        DestruirSeExistir(essenciaTexto);
+        DestruirSeExistir(ondasTexto);
+        DestruirSeExistir(vidaTexto);
+
+        DestruirObjetoPorNome("TextoPontuacao");
+        DestruirObjetoPorNome("TextoEssencia");
+        DestruirObjetoPorNome("TextoOndas");
+        DestruirObjetoPorNome("TextoVida");
+    }
+
+    private static void DestruirSeExistir(TMP_Text texto)
+    {
+        if (texto != null)
+            Destroy(texto.gameObject);
+    }
+
+    private static void DestruirObjetoPorNome(string nome)
+    {
+        GameObject obj = GameObject.Find(nome);
+        if (obj != null)
+            Destroy(obj);
     }
 }

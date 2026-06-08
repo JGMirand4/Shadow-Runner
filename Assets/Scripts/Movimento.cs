@@ -1,4 +1,6 @@
-﻿using UnityEngine;
+﻿using System;
+using System.Collections;
+using UnityEngine;
 
 public class Movimento : MonoBehaviour
 {
@@ -21,6 +23,12 @@ public class Movimento : MonoBehaviour
     private Renderer tilemapLimiteEsquerdoRenderer;
     private Collider2D personagemCollider;
 
+    [Header("Dash")]
+    [SerializeField] private float dashPower = 14f;
+    [SerializeField] private float dashTime = 0.15f;
+    [SerializeField] private float dashCooldown = 1.5f;
+    [SerializeField] private KeyCode dashKey = KeyCode.LeftShift;
+
     [Header("Acao Especial")]
     [SerializeField] private KeyCode teclaAcaoEspecial = KeyCode.E;
     [SerializeField] private int custoAcaoEspecial = 3;
@@ -35,6 +43,14 @@ public class Movimento : MonoBehaviour
     private float proximaAcaoEspecialLiberada;
 
     private bool controlesBloqueados;
+    private bool isDashing;
+    private bool canDash = true;
+    private float originalGravity;
+    private Coroutine dashRoutine;
+    private PlayerSounds playerSounds;
+
+    public bool IsDashing => isDashing;
+    public event Action OnDashStarted;
 
     private void Awake()
     {
@@ -45,6 +61,11 @@ public class Movimento : MonoBehaviour
         ataqueEspada = GetComponent<AtaqueEspada>();
         animacaoPorCodigo = GetComponent<AnimacaoPersonagemPorCodigo>();
         personagemCollider = GetComponent<Collider2D>();
+        playerSounds = GetComponent<PlayerSounds>();
+
+        if (rb != null)
+            originalGravity = rb.gravityScale;
+
         temParametroMovendo = HasAnimatorParameter(movendoHash);
         temParametroSaltando = HasAnimatorParameter(saltandoHash);
 
@@ -65,6 +86,16 @@ public class Movimento : MonoBehaviour
 
         GarantirPeDoPersonagem();
 
+        if (isDashing)
+        {
+            estaNoChao = Physics2D.OverlapCircle(peDoPersonagem.position, 0.2f, chaoLayer);
+
+            if (PodeAtualizarAnimacaoMovimento())
+                AtualizarAnimacaoMovimento();
+
+            return;
+        }
+
         if (controlesBloqueados)
         {
             horizontalInput = 0f;
@@ -80,6 +111,12 @@ public class Movimento : MonoBehaviour
         }
 
         horizontalInput = Input.GetAxis("Horizontal");
+
+        if (playerCombat != null && playerCombat.IsAttacking)
+            horizontalInput = 0f;
+
+        if (Input.GetKeyDown(dashKey) && canDash)
+            IniciarDash();
 
         if (Input.GetKeyDown(KeyCode.Space) && estaNoChao)
         {
@@ -127,9 +164,9 @@ public class Movimento : MonoBehaviour
         if (playerCombat != null && playerCombat.IsDead)
             return;
 
-        if (controlesBloqueados)
+        if (isDashing || controlesBloqueados)
         {
-            if (rb != null)
+            if (!isDashing && rb != null)
                 rb.linearVelocity = new Vector2(0f, rb.linearVelocity.y);
 
             TravarLimiteEsquerdoDoMapa();
@@ -258,8 +295,56 @@ public class Movimento : MonoBehaviour
 
     private bool PodeAtualizarAnimacaoMovimento()
     {
-        return (animator != null || animacaoPorCodigo != null)
-            && (ataqueEspada == null || !ataqueEspada.EstaAtacando);
+        bool emAtaque = playerCombat != null && playerCombat.IsAttacking
+                     || ataqueEspada != null && ataqueEspada.EstaAtacando;
+
+        return (animator != null || animacaoPorCodigo != null) && !emAtaque;
+    }
+
+    private void IniciarDash()
+    {
+        if (dashRoutine != null)
+            StopCoroutine(dashRoutine);
+
+        dashRoutine = StartCoroutine(DashRoutine());
+    }
+
+    private IEnumerator DashRoutine()
+    {
+        canDash = false;
+        isDashing = true;
+        OnDashStarted?.Invoke();
+        playerSounds?.PlayDash();
+
+        int direcao = spriteRenderer != null && spriteRenderer.flipX ? -1 : 1;
+
+        if (horizontalInput != 0f)
+            direcao = horizontalInput > 0f ? 1 : -1;
+
+        float gravityBefore = rb != null ? rb.gravityScale : originalGravity;
+
+        if (rb != null)
+        {
+            rb.gravityScale = 0f;
+            rb.linearVelocity = new Vector2(dashPower * direcao, 0f);
+        }
+
+        if (animator != null && HasAnimatorParameter(Animator.StringToHash("DashTrigger")))
+            animator.SetTrigger("DashTrigger");
+
+        yield return new WaitForSeconds(dashTime);
+
+        if (rb != null)
+        {
+            rb.gravityScale = gravityBefore;
+            rb.linearVelocity = new Vector2(0f, rb.linearVelocity.y);
+        }
+
+        isDashing = false;
+        dashRoutine = null;
+
+        yield return new WaitForSeconds(dashCooldown);
+        canDash = true;
     }
 
     private void AtualizarAnimacaoMovimento()

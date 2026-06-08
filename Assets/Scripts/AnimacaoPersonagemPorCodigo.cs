@@ -16,6 +16,9 @@ public class AnimacaoPersonagemPorCodigo : MonoBehaviour
     [SerializeField] private Sprite[] jump;
     [SerializeField] private Sprite[] fall;
     [SerializeField] private Sprite[] attack;
+    [SerializeField] private Sprite[] attack1;
+    [SerializeField] private Sprite[] attack2;
+    [SerializeField] private Sprite[] attack3;
     [SerializeField] private Sprite[] hit;
     [SerializeField] private Sprite[] death;
 
@@ -26,6 +29,7 @@ public class AnimacaoPersonagemPorCodigo : MonoBehaviour
     private bool tocandoAcao;
 
     public bool EstaTocandoAcao => tocandoAcao;
+    public bool UsaAnimacaoPorCodigo => desativarAnimator;
 
     private void Awake()
     {
@@ -44,6 +48,9 @@ public class AnimacaoPersonagemPorCodigo : MonoBehaviour
             if (animator != null)
                 animator.enabled = false;
         }
+
+        if (!TemFrames(attack1) && TemFrames(attack))
+            DividirClipDeAtaqueEmCombo();
     }
 
     private void Start()
@@ -84,7 +91,24 @@ public class AnimacaoPersonagemPorCodigo : MonoBehaviour
 
     public void TocarAtaque()
     {
-        TocarUmaVez(attack);
+        TocarAtaqueCombo(1);
+    }
+
+    public void TocarAtaqueCombo(int passo)
+    {
+        Sprite[] clip = ObterClipDeAtaque(passo);
+        TocarUmaVez(clip);
+    }
+
+    private Sprite[] ObterClipDeAtaque(int passo)
+    {
+        return passo switch
+        {
+            1 when TemFrames(attack1) => attack1,
+            2 when TemFrames(attack2) => attack2,
+            3 when TemFrames(attack3) => attack3,
+            _ => attack
+        };
     }
 
     public void TocarHit()
@@ -188,8 +212,35 @@ public class AnimacaoPersonagemPorCodigo : MonoBehaviour
         jump = BuscarSpritesDoClip(assets, "jump", jump);
         fall = BuscarSpritesDoClip(assets, "fall", fall);
         attack = BuscarSpritesDoClip(assets, "attack", attack);
+        attack1 = BuscarSpritesDoClip(assets, "attack1", attack1);
+        attack2 = BuscarSpritesDoClip(assets, "attack2", attack2);
+        attack3 = BuscarSpritesDoClip(assets, "attack3", attack3);
         hit = BuscarSpritesDoClip(assets, "hit", hit);
         death = BuscarSpritesDoClip(assets, "death", death);
+
+        if (!TemFrames(attack1) && TemFrames(attack))
+            DividirClipDeAtaqueEmCombo();
+    }
+
+    private void DividirClipDeAtaqueEmCombo()
+    {
+        if (!TemFrames(attack))
+            return;
+
+        if (attack.Length >= 3)
+        {
+            attack1 = new[] { attack[0], attack[1] };
+            attack2 = new[] { attack[1], attack[2] };
+            attack3 = attack.Length >= 5
+                ? new[] { attack[3], attack[4] }
+                : new[] { attack[attack.Length - 1] };
+        }
+        else
+        {
+            attack1 = attack;
+            attack2 = attack;
+            attack3 = attack;
+        }
     }
 
     private Sprite[] BuscarSpritesDoClip(Object[] assets, string nomeClip, Sprite[] valorAtual)

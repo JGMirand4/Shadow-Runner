@@ -4,16 +4,19 @@ public class CameraSeguirJogador : MonoBehaviour
 {
     [SerializeField] private Vector3 offset = new Vector3(0f, 0.35f, -10f);
     [SerializeField] private float suavizacao = 0.2f;
+    [SerializeField] private float suavizacaoVertical = 0.45f;
     [SerializeField] private float antecipacaoHorizontal = 0.6f;
+    [SerializeField] private float deadZoneVertical = 0.35f;
     [SerializeField] private float zoomOrtografico = 4.1f;
-    [SerializeField] private float limiteInferior = 0.2f;
-    [SerializeField] private float limiteSuperior = 1.4f;
+    [SerializeField] private float limiteInferior = -1f;
+    [SerializeField] private float limiteSuperior = 5.5f;
     [SerializeField] private string nomeTilemapLimiteEsquerdo = "Cen\u00e1rio Tilemap";
     [SerializeField] private float margemVisualEsquerda = 2f;
 
     private Transform alvo;
     private Rigidbody2D alvoRb;
     private Vector3 velocidadeAtual;
+    private float velocidadeVertical;
     private Camera cameraPrincipal;
     private Renderer tilemapLimiteEsquerdoRenderer;
 
@@ -42,11 +45,20 @@ public class CameraSeguirJogador : MonoBehaviour
             deslocamentoHorizontal = Mathf.Sign(alvoRb.linearVelocity.x) * antecipacaoHorizontal;
 
         Vector3 destino = alvo.position + offset + new Vector3(deslocamentoHorizontal, 0f, 0f);
-        
-        //destino.x = Mathf.Max(destino.x, CalcularLimiteEsquerdoCamera());
-        destino.y = Mathf.Clamp(destino.y, limiteInferior, limiteSuperior);
+
+        float alvoY = destino.y;
+        if (Mathf.Abs(alvoY - transform.position.y) < deadZoneVertical)
+            alvoY = transform.position.y;
+
+        destino.y = Mathf.Clamp(alvoY, limiteInferior, limiteSuperior);
         destino.z = offset.z;
-        transform.position = Vector3.SmoothDamp(transform.position, destino, ref velocidadeAtual, suavizacao);
+
+        float suavizacaoX = Mathf.Max(0.01f, suavizacao);
+        float suavizacaoY = suavizacaoVertical > 0f ? suavizacaoVertical : suavizacaoX;
+
+        float novoX = Mathf.SmoothDamp(transform.position.x, destino.x, ref velocidadeAtual.x, suavizacaoX);
+        float novoY = Mathf.SmoothDamp(transform.position.y, destino.y, ref velocidadeVertical, suavizacaoY);
+        transform.position = new Vector3(novoX, novoY, destino.z);
     }
 
     void TentarEncontrarJogador()

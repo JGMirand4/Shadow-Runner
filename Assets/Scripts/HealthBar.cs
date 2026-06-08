@@ -4,34 +4,77 @@ using TMPro;
 
 public class HealthBar : MonoBehaviour
 {
-    private RectTransform fillRect;
-    private TMP_Text countText;
+    private RectTransform hpFillRect;
+    private RectTransform dashFillRect;
+    private TMP_Text hpCountText;
+    private TMP_Text pontosText;
+    private TMP_Text essenciaText;
+    private TMP_Text ondaText;
+    private TMP_Text dashLabelText;
 
-    private static readonly Color PanelColor  = new Color(0.05f, 0.04f, 0.08f, 0.90f);
-    private static readonly Color BorderColor = new Color(0.60f, 0.30f, 0.85f, 0.75f);
-    private static readonly Color BarBgColor  = new Color(0.12f, 0.04f, 0.04f, 1f);
-    private static readonly Color BarColor    = new Color(0.85f, 0.12f, 0.12f, 1f);
+    private static readonly Color PanelColor     = new Color(0.06f, 0.05f, 0.10f, 0.92f);
+    private static readonly Color BorderColor    = new Color(0.55f, 0.28f, 0.82f, 0.85f);
+    private static readonly Color AccentColor    = new Color(0.72f, 0.45f, 1.00f, 1f);
+    private static readonly Color HpBgColor      = new Color(0.14f, 0.05f, 0.08f, 1f);
+    private static readonly Color HpFillColor    = new Color(0.92f, 0.18f, 0.28f, 1f);
+    private static readonly Color DashBgColor    = new Color(0.10f, 0.12f, 0.20f, 1f);
+    private static readonly Color DashFillReady  = new Color(0.35f, 0.85f, 1.00f, 1f);
+    private static readonly Color DashFillCharge = new Color(0.25f, 0.55f, 0.95f, 1f);
+    private static readonly Color StatLabelColor = new Color(0.75f, 0.70f, 0.88f, 1f);
+    private static readonly Color StatValueColor = new Color(0.95f, 0.93f, 1.00f, 1f);
 
     private GameObject root;
+    private Image dashFillImage;
     private PlayerCombat playerCombat;
+    private ShadowHunterCombat shadowCombat;
+    private ShadowHunterController shadowController;
     private int lastHealth = -1;
+    private int lastPontos = -1;
+    private int lastEssencia = -1;
+    private int lastOnda = -1;
 
     private void Awake() => BuildUI();
 
     private void Update()
     {
-        // Encontra o PlayerCombat do jogador atual quando disponível
-        if (playerCombat == null && GameManager.Instance?.JogadorAtual != null)
-            playerCombat = GameManager.Instance.JogadorAtual.GetComponent<PlayerCombat>();
-
-        if (playerCombat != null && playerCombat.CurrentHealth != lastHealth)
+        if (GameManager.Instance?.JogadorAtual != null)
         {
-            lastHealth = playerCombat.CurrentHealth;
-            UpdateHealth(playerCombat.CurrentHealth, playerCombat.MaxHealth);
+            if (shadowCombat == null)
+                shadowCombat = GameManager.Instance.JogadorAtual.GetComponent<ShadowHunterCombat>();
+
+            if (playerCombat == null)
+                playerCombat = GameManager.Instance.JogadorAtual.GetComponent<PlayerCombat>();
+
+            if (shadowController == null)
+                shadowController = GameManager.Instance.JogadorAtual.GetComponent<ShadowHunterController>();
         }
 
-        // Esconde quando qualquer menu estiver aberto
-        if (root == null) return;
+        int vidaAtual = -1;
+        int vidaMaxima = 0;
+
+        if (shadowCombat != null)
+        {
+            vidaAtual = shadowCombat.CurrentHealth;
+            vidaMaxima = shadowCombat.MaxHealth;
+        }
+        else if (playerCombat != null)
+        {
+            vidaAtual = playerCombat.CurrentHealth;
+            vidaMaxima = playerCombat.MaxHealth;
+        }
+
+        if (vidaAtual >= 0 && vidaAtual != lastHealth)
+        {
+            lastHealth = vidaAtual;
+            UpdateHealth(vidaAtual, vidaMaxima);
+        }
+
+        AtualizarStats();
+        AtualizarDash();
+
+        if (root == null)
+            return;
+
         bool menuAberto = MenuController.Instance != null &&
                           (!MenuController.Instance.JogoIniciado ||
                            MenuController.Instance.JogoPausado  ||
@@ -41,23 +84,62 @@ public class HealthBar : MonoBehaviour
 
     public void UpdateHealth(int current, int max)
     {
-        if (fillRect == null || max <= 0) return;
+        if (hpFillRect == null || max <= 0)
+            return;
 
-        // Ajusta anchorMax.x de 0 a 1 para controlar a largura da barra
-        fillRect.anchorMax = new Vector2((float)current / max, 1f);
+        hpFillRect.anchorMax = new Vector2((float)current / max, 1f);
 
-        if (countText != null)
-            countText.text = $"{current}/{max}";
+        if (hpCountText != null)
+            hpCountText.text = $"{current}/{max}";
+    }
+
+    private void AtualizarStats()
+    {
+        if (GameManager.Instance == null)
+            return;
+
+        if (pontosText != null && GameManager.Instance.Pontuacao != lastPontos)
+        {
+            lastPontos = GameManager.Instance.Pontuacao;
+            pontosText.text = lastPontos.ToString("N0");
+        }
+
+        if (essenciaText != null && GameManager.Instance.Essencia != lastEssencia)
+        {
+            lastEssencia = GameManager.Instance.Essencia;
+            essenciaText.text = lastEssencia.ToString();
+        }
+
+        if (ondaText != null && GameManager.Instance.OndaAtual != lastOnda)
+        {
+            lastOnda = GameManager.Instance.OndaAtual;
+            ondaText.text = lastOnda.ToString();
+        }
+    }
+
+    private void AtualizarDash()
+    {
+        if (dashFillRect == null || dashFillImage == null)
+            return;
+
+        float progresso = shadowController != null ? shadowController.DashRecargaProgresso : 1f;
+        dashFillRect.anchorMax = new Vector2(progresso, 1f);
+
+        bool pronto = shadowController == null || shadowController.DashPronto;
+        dashFillImage.color = pronto ? DashFillReady : DashFillCharge;
+
+        if (dashLabelText != null)
+            dashLabelText.text = pronto ? "SHIFT" : "···";
     }
 
     private void BuildUI()
     {
-        GameObject canvasGO = new GameObject("[HUD] HealthBar");
+        GameObject canvasGO = new GameObject("[HUD] PlayerHud");
         DontDestroyOnLoad(canvasGO);
 
         Canvas canvas = canvasGO.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 0;
+        canvas.sortingOrder = 10;
 
         CanvasScaler scaler = canvasGO.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -65,55 +147,167 @@ public class HealthBar : MonoBehaviour
         scaler.matchWidthOrHeight = 0.5f;
         canvasGO.AddComponent<GraphicRaycaster>();
 
-        // Outer container = purple border, anchored bottom-left
-        var outer = MakeRect(canvasGO.transform, "HealthBarOuter");
+        var outer = MakeRect(canvasGO.transform, "HudPanelOuter");
         root = outer.gameObject;
         SetAnchors(outer, Vector2.zero, Vector2.zero, Vector2.zero,
-            new Vector2(230, 48), new Vector2(16, 16));
+            new Vector2(300, 148), new Vector2(18, 18));
         MakeImage(outer, BorderColor);
 
-        // Inner panel = child of outer, 3px inset → border is always perfectly aligned
-        var inner = MakeRect(outer, "HealthBarInner");
+        var inner = MakeRect(outer, "HudPanelInner");
         inner.anchorMin = Vector2.zero;
         inner.anchorMax = Vector2.one;
         inner.offsetMin = new Vector2(3, 3);
         inner.offsetMax = new Vector2(-3, -3);
         MakeImage(inner, PanelColor);
 
-        // Bar background — fills the inner panel
-        var barBg = MakeRect(inner, "BarBg");
+        CriarLinhaHp(inner);
+        CriarLinhaStats(inner);
+        CriarLinhaDash(inner);
+    }
+
+    private void CriarLinhaHp(RectTransform painel)
+    {
+        var row = MakeRect(painel, "HpRow");
+        row.anchorMin = new Vector2(0, 1);
+        row.anchorMax = new Vector2(1, 1);
+        row.pivot = new Vector2(0.5f, 1f);
+        row.sizeDelta = new Vector2(-20, 36);
+        row.anchoredPosition = new Vector2(0, -10);
+
+        var label = MakeRect(row, "HpLabel");
+        label.anchorMin = new Vector2(0, 0);
+        label.anchorMax = new Vector2(0, 1);
+        label.pivot = new Vector2(0, 0.5f);
+        label.sizeDelta = new Vector2(34, 0);
+        label.anchoredPosition = Vector2.zero;
+        var labelText = label.gameObject.AddComponent<TextMeshProUGUI>();
+        ConfigurarTexto(labelText, "HP", 15f, AccentColor, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
+
+        var barBg = MakeRect(row, "HpBarBg");
         barBg.anchorMin = new Vector2(0, 0);
         barBg.anchorMax = new Vector2(1, 1);
-        barBg.offsetMin = new Vector2(8, 8);
-        barBg.offsetMax = new Vector2(-8, -8);
-        MakeImage(barBg, BarBgColor);
+        barBg.offsetMin = new Vector2(38, 4);
+        barBg.offsetMax = new Vector2(-4, -4);
+        MakeImage(barBg, HpBgColor);
 
-        // Fill — âncora esquerda fixa (0,0), direita (1,1) começa cheia
-        // anchorMax.x será ajustado em UpdateHealth para controlar a largura
-        var fill = MakeRect(barBg, "Fill");
+        var fill = MakeRect(barBg, "HpFill");
         fill.anchorMin = Vector2.zero;
         fill.anchorMax = Vector2.one;
         fill.offsetMin = Vector2.zero;
         fill.offsetMax = Vector2.zero;
-        MakeImage(fill, BarColor);
-        fillRect = fill;
+        MakeImage(fill, HpFillColor);
+        hpFillRect = fill;
 
-        // Count text drawn on top of the bar
-        var count = MakeRect(barBg, "Count");
+        var count = MakeRect(barBg, "HpCount");
         count.anchorMin = Vector2.zero;
         count.anchorMax = Vector2.one;
         count.offsetMin = Vector2.zero;
         count.offsetMax = Vector2.zero;
-        countText = count.gameObject.AddComponent<TextMeshProUGUI>();
-        countText.text = "5/5";
-        countText.fontSize = 16f;
-        countText.fontStyle = FontStyles.Bold;
-        countText.color = Color.white;
-        countText.outlineWidth = 0.3f;
-        countText.outlineColor = new Color32(0, 0, 0, 220);
-        countText.alignment = TextAlignmentOptions.Center;
-        countText.enableWordWrapping = false;
-        countText.raycastTarget = false;
+        hpCountText = count.gameObject.AddComponent<TextMeshProUGUI>();
+        ConfigurarTexto(hpCountText, "5/5", 14f, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
+    }
+
+    private void CriarLinhaStats(RectTransform painel)
+    {
+        var row = MakeRect(painel, "StatsRow");
+        row.anchorMin = new Vector2(0, 1);
+        row.anchorMax = new Vector2(1, 1);
+        row.pivot = new Vector2(0.5f, 1f);
+        row.sizeDelta = new Vector2(-20, 44);
+        row.anchoredPosition = new Vector2(0, -52);
+
+        CriarStatCelula(row, "Pontos", "0", 0f, out pontosText);
+        CriarStatCelula(row, "Essência", "0", 0.34f, out essenciaText);
+        CriarStatCelula(row, "Onda", "1", 0.68f, out ondaText);
+    }
+
+    private void CriarStatCelula(RectTransform row, string titulo, string valorInicial, float anchorX,
+        out TMP_Text valorText)
+    {
+        var cell = MakeRect(row, titulo + "Cell");
+        cell.anchorMin = new Vector2(anchorX, 0);
+        cell.anchorMax = new Vector2(anchorX + 0.32f, 1);
+        cell.offsetMin = new Vector2(2, 0);
+        cell.offsetMax = new Vector2(-2, 0);
+
+        var tituloRect = MakeRect(cell, titulo + "Label");
+        tituloRect.anchorMin = new Vector2(0, 0.55f);
+        tituloRect.anchorMax = new Vector2(1, 1);
+        tituloRect.offsetMin = Vector2.zero;
+        tituloRect.offsetMax = Vector2.zero;
+        var tituloText = tituloRect.gameObject.AddComponent<TextMeshProUGUI>();
+        ConfigurarTexto(tituloText, titulo.ToUpper(), 11f, StatLabelColor, FontStyles.Bold, TextAlignmentOptions.BottomLeft);
+
+        var valorRect = MakeRect(cell, titulo + "Value");
+        valorRect.anchorMin = new Vector2(0, 0);
+        valorRect.anchorMax = new Vector2(1, 0.55f);
+        valorRect.offsetMin = Vector2.zero;
+        valorRect.offsetMax = Vector2.zero;
+        valorText = valorRect.gameObject.AddComponent<TextMeshProUGUI>();
+        ConfigurarTexto(valorText, valorInicial, 18f, StatValueColor, FontStyles.Bold, TextAlignmentOptions.TopLeft);
+    }
+
+    private void CriarLinhaDash(RectTransform painel)
+    {
+        var row = MakeRect(painel, "DashRow");
+        row.anchorMin = new Vector2(0, 0);
+        row.anchorMax = new Vector2(1, 0);
+        row.pivot = new Vector2(0.5f, 0f);
+        row.sizeDelta = new Vector2(-20, 36);
+        row.anchoredPosition = new Vector2(0, 12);
+
+        var iconBg = MakeRect(row, "DashIconBg");
+        iconBg.anchorMin = new Vector2(0, 0);
+        iconBg.anchorMax = new Vector2(0, 1);
+        iconBg.pivot = new Vector2(0, 0.5f);
+        iconBg.sizeDelta = new Vector2(34, 0);
+        iconBg.anchoredPosition = Vector2.zero;
+        MakeImage(iconBg, new Color(0.12f, 0.16f, 0.28f, 1f));
+
+        var icon = MakeRect(iconBg, "DashIcon");
+        icon.anchorMin = Vector2.zero;
+        icon.anchorMax = Vector2.one;
+        icon.offsetMin = Vector2.zero;
+        icon.offsetMax = Vector2.zero;
+        dashLabelText = icon.gameObject.AddComponent<TextMeshProUGUI>();
+        ConfigurarTexto(dashLabelText, "SHIFT", 10f, DashFillReady, FontStyles.Bold, TextAlignmentOptions.Center);
+
+        var barBg = MakeRect(row, "DashBarBg");
+        barBg.anchorMin = new Vector2(0, 0);
+        barBg.anchorMax = new Vector2(1, 1);
+        barBg.offsetMin = new Vector2(38, 4);
+        barBg.offsetMax = new Vector2(-4, -4);
+        MakeImage(barBg, DashBgColor);
+
+        var fill = MakeRect(barBg, "DashFill");
+        fill.anchorMin = Vector2.zero;
+        fill.anchorMax = Vector2.one;
+        fill.offsetMin = Vector2.zero;
+        fill.offsetMax = Vector2.zero;
+        dashFillImage = MakeImage(fill, DashFillCharge);
+        dashFillRect = fill;
+
+        var hint = MakeRect(barBg, "DashHint");
+        hint.anchorMin = Vector2.zero;
+        hint.anchorMax = Vector2.one;
+        hint.offsetMin = Vector2.zero;
+        hint.offsetMax = Vector2.zero;
+        var hintText = hint.gameObject.AddComponent<TextMeshProUGUI>();
+        ConfigurarTexto(hintText, "DASH", 11f, new Color(1f, 1f, 1f, 0.45f), FontStyles.Bold, TextAlignmentOptions.Center);
+    }
+
+    private static void ConfigurarTexto(TMP_Text texto, string conteudo, float tamanho, Color cor,
+        FontStyles estilo, TextAlignmentOptions alinhamento)
+    {
+        texto.text = conteudo;
+        texto.fontSize = tamanho;
+        texto.fontStyle = estilo;
+        texto.color = cor;
+        texto.alignment = alinhamento;
+        texto.enableWordWrapping = false;
+        texto.raycastTarget = false;
+        texto.outlineWidth = 0.25f;
+        texto.outlineColor = new Color32(0, 0, 0, 180);
     }
 
     private static RectTransform MakeRect(Transform parent, string name)
@@ -136,10 +330,11 @@ public class HealthBar : MonoBehaviour
         rt.anchoredPosition = anchoredPos;
     }
 
-    private static void MakeImage(RectTransform rt, Color color)
+    private static Image MakeImage(RectTransform rt, Color color)
     {
         var img = rt.gameObject.AddComponent<Image>();
         img.color = color;
         img.raycastTarget = false;
+        return img;
     }
 }

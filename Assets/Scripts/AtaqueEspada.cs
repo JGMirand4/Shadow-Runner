@@ -51,6 +51,8 @@ public class AtaqueEspada : MonoBehaviour
     private Vector3 posicaoLocalOriginalPontoAtaque;
 
     public bool EstaAtacando => atacando;
+    public LayerMask CamadaInimigos => camadaInimigos;
+    public float RaioAtaque => raioAtaque;
 
     private void Awake()
     {
@@ -82,6 +84,9 @@ public class AtaqueEspada : MonoBehaviour
             return;
 
         if (Time.timeScale == 0f)
+            return;
+
+        if (playerCombat != null && playerCombat.UsaAtaqueMelee)
             return;
 
         if (Input.GetKeyDown(teclaAtaque))

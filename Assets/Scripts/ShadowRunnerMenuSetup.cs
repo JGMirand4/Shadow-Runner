@@ -138,7 +138,6 @@ public static class ShadowRunnerMenuSetup
         ShadowRunnerHudVisibility hudVisibility = menu.AddComponent<ShadowRunnerHudVisibility>();
         hudVisibility.CacheHudObjects();
         hudVisibility.HideHud();
-        newGameButton.onClick.AddListener(hudVisibility.ShowHud);
     }
 
     private static GameObject CreateHelpPanel(RectTransform parent)
@@ -424,7 +423,7 @@ public class ShadowRunnerHudVisibility : MonoBehaviour
 
     public void ShowHud()
     {
-        SetHudVisible(true);
+        HideHud();
     }
 
     private void SetHudVisible(bool visible)
